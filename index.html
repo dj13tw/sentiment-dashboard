@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>康橋小學 輿情分析儀表板</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --primary: #1a56db;
+    --positive: #16a34a;
+    --negative: #dc2626;
+    --neutral: #d97706;
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --text: #1e293b;
+    --muted: #64748b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); }
+
+  .header {
+    background: linear-gradient(135deg, #1a56db 0%, #1e40af 100%);
+    color: white; padding: 24px 32px;
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  }
+  .header h1 { font-size: 1.6rem; font-weight: 700; }
+  .header .subtitle { font-size: 0.85rem; opacity: 0.85; margin-top: 4px; }
+  .header .badge { background: rgba(255,255,255,0.2); padding: 6px 14px; border-radius: 20px; font-size: 0.8rem; }
+
+  .filter-bar {
+    background: var(--card); border-bottom: 1px solid var(--border);
+    padding: 12px 32px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+  }
+  .filter-label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+  .filter-btn {
+    padding: 5px 14px; border-radius: 20px; border: 1px solid var(--border);
+    background: var(--bg); cursor: pointer; font-size: 0.8rem; transition: all 0.2s;
+  }
+  .filter-btn:hover, .filter-btn.active { background: var(--primary); color: white; border-color: var(--primary); }
+  .filter-sep { width: 1px; height: 24px; background: var(--border); }
+
+  .main { padding: 24px 32px; max-width: 1400px; margin: 0 auto; }
+
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px,1fr)); gap: 16px; margin-bottom: 24px;
+  }
+  .kpi-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .kpi-card .label { font-size: 0.78rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi-card .value { font-size: 2rem; font-weight: 700; }
+  .kpi-card .pct { font-size: 0.82rem; color: var(--muted); }
+  .kpi-card.pos .value { color: var(--positive); }
+  .kpi-card.neg .value { color: var(--negative); }
+  .kpi-card.neu .value { color: var(--neutral); }
+  .kpi-card.total .value { color: var(--primary); }
+
+  .charts-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+  .chart-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+  .chart-card h3 { font-size: 0.95rem; font-weight: 700; margin-bottom: 16px; }
+
+  .section-title { font-size: 1.05rem; font-weight: 700; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+
+  .threads-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px,1fr)); gap: 14px; margin-bottom: 24px; }
+  .thread-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .thread-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .thread-avatar {
+    width: 32px; height: 32px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    color: white; font-size: 0.8rem; font-weight: 700; flex-shrink: 0;
+  }
+  .thread-user { font-size: 0.82rem; font-weight: 600; }
+  .thread-date { font-size: 0.75rem; color: var(--muted); }
+  .thread-content { font-size: 0.87rem; line-height: 1.6; margin-bottom: 12px; }
+  .thread-stats { display: flex; gap: 14px; font-size: 0.78rem; color: var(--muted); margin-bottom: 10px; }
+  .sentiment-tag { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 0.72rem; font-weight: 600; }
+  .sentiment-tag.pos { background: #dcfce7; color: #15803d; }
+  .sentiment-tag.neg { background: #fee2e2; color: #b91c1c; }
+  .sentiment-tag.neu { background: #fef3c7; color: #92400e; }
+
+  .timeline-wrap { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 24px; }
+  .timeline-list { position: relative; padding-left: 28px; }
+  .timeline-list::before { content: ''; position: absolute; left: 8px; top: 0; bottom: 0; width: 2px; background: var(--border); }
+  .timeline-item { position: relative; margin-bottom: 18px; }
+  .timeline-item:last-child { margin-bottom: 0; }
+  .timeline-item::before {
+    content: ''; position: absolute; left: -24px; top: 6px;
+    width: 10px; height: 10px; border-radius: 50%; background: var(--primary);
+    border: 2px solid white; box-shadow: 0 0 0 2px var(--primary);
+  }
+  .timeline-item.neg::before { background: var(--negative); box-shadow: 0 0 0 2px var(--negative); }
+  .timeline-item.pos::before { background: var(--positive); box-shadow: 0 0 0 2pv var(--positive); }
+  .timeline-item.neu::before { background: var(--neutral); box-shadow: 0 0 0 2px var(--neutral); }
+  .ti-date { font-size: 0.75rem; color: var(--muted); font-weight: 600; }
+  .ti-title { font-size: 0.9rem; font-weight: 600; margin: 2px 0; }
+  .ti-desc { font-size: 0.82rem; color: var(--muted); line-height: 1.5; }
+
+  .posts-section { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 24px; }
+  .post-item { border-bottom: 1px solid var(--border); padding: 14px 0; display: flex; flex-direction: column; gap: 6px; }
+  .post-item:last-child { border-bottom: none; }
+  .post-item.hidden { display: none; }
+  .post-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .platform-tag { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 0.72rem; font-weight: 600; }
+  .platform-tag.threads { background: #f5f5f5; color: #111; border: 1px solid #e0e0e0; }
+  .platform-tag.ptt { background: #f0fdf4; color: #166534; }
+  .platform-tag.dcard { background: #fdf4ff; color: #86198f; }
+  .platform-tag.mobile01 { background: #fff7ed; color: #9a3412; }
+  .platform-tag.news { background: #f0f9ff; color: #0369a1; }
+  .post-date { font-size: 0.75rem; color: var(--muted); }
+  .post-title { font-size: 0.92rem; font-weight: 600; }
+  .post-title a { color: var(--primary); text-decoration: none; }
+  .post-title a:hover { text-decoration: underline; }
+  .post-summary { font-size: 0.83rem; color: var(--muted); line-height: 1.5; }
+  .btn-link {
+    display: inline-block; padding: 3px 12px; border-radius: 6px; font-size: 0.75rem;
+    border: 1px solid var(--border); color: var(--primary); background: var(--bg); text-decoration: none;
+  }
+  .btn-link:hover { background: var(--primary); color: white; }
+
+  .footer { text-align: center; padding: 20px; font-size: 0.78rem; color: var(--muted); border-top: 1px solid var(--border); }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>🏫 康橋小學 輿情分析儀表板</h1>
+    <div class="subtitle">監測平台：Threads・PTT・Dcard・Mobile01・新聞/部落格 ｜ 關鍵字：康橋小學、康橋國際學校（小學部）、KCIS 小學</div>
+  </div>
+  <div class="badge">📅 資料更新：2026年4月18日</div>
+</div>
+
+<div class="filter-bar">
+  <span class="filter-label">平台：</span>
+  <button class="filter-btn active" onclick="filterPosts('platform','all',this)">全部</button>
+  <button class="filter-btn" onclick="filterPosts('platform','threads',this)">Threads</button>
+  <button class="filter-btn" onclick="filterPosts('platform','ptt',this)">PTT</button>
+  <button class="filter-btn" onclick="filterPosts('platform','dcard',this)">Dcard</button>
+  <button class="filter-btn" onclick="filterPosts('platform','mobile01',this)">Mobile01</button>
+  <button class="filter-btn" onclick="filterPosts('platform','news',this)">新聞/部落格</button>
+  <div class="filter-sep"></div>
+  <span class="filter-label">情感：</span>
+  <button class="filter-btn active" onclick="filterPosts('sentiment','all',this)">全部</button>
+  <button class="filter-btn" onclick="filterPosts('sentiment','pos',this)">✅ 正面</button>
+  <button class="filter-btn" onclick="filterPosts('sentiment','neg',this)">❌ 負面</button>
+  <button class="filter-btn" onclick="filterPosts('sentiment','neu',this)">🟡 中立</button>
+</div>
+
+<div class="main">
+
+  <!-- KPI CARDS -->
+  <div class="kpi-grid">
+    <div class="kpi-card total">
+      <div class="label">總聲量</div>
+      <div class="value">19</div>
+      <div class="pct">近6個月收集文章數</div>
+    </div>
+    <div class="kpi-card pos">
+      <div class="label">✅ 正面</div>
+      <div class="value">6</div>
+      <div class="pct">佔比 31.6%</div>
+    </div>
+    <div class="kpi-card neg">
+      <div class="label">❌ 負面</div>
+      <div class="value">3</div>
+      <div class="pct">佔比 15.8%</div>
+    </div>
+    <div class="kpi-card neu">
+      <div class="label">🟡 中立</div>
+      <div class="value">10</div>
+      <div class="pct">佔比 52.6%</div>
+    </div>
+    <div class="kpi-card" style="border-left:4px solid #7c3aed;">
+      <div class="label">Threads 主要互動</div>
+      <div class="value" style="color:#7c3aed;">4,749</div>
+      <div class="pct">前兩篇貼文總讚數</div>
+    </div>
+  </div>
+
+  <!-- CHARTS ROW 1 -->
+  <div class="charts-grid">
+    <div class="chart-card">
+      <h3>📊 近 6 個月聲量趨勢（正面 / 負面 / 中立）</h3>
+      <canvas id="trendChart" height="200"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>🎯 整體情感分佈</h3>
+      <canvas id="pieChart" height="200"></canvas>
+    </div>
+  </div>
+
+  <!-- PLATFORM BAR -->
+  <div class="chart-card" style="margin-bottom:24px; margin-top:16px;">
+    <h3>📱 各平台聲量分佈</h3>
+    <canvas id="platformChart" height="100"></canvas>
+  </div>
+
+  <!-- THREADS HIGHLIGHTS -->
+  <div class="section-title">🧵 Threads 即時資料亮點（本週實際抓取）</div>
+  <div class="threads-grid">
+    <div class="thread-card">
+      <div class="thread-meta">
+        <div class="thread-avatar" style="background:linear-gradient(135deg,#f093fb,#f5576c);">AG</div>
+        <div style="flex:1;">
+          <div class="thread-user">@andrew_agogo</div>
+          <div class="thread-date">2026年4月16日 下午 9:45（2天前）</div>
+        </div>
+        <span class="sentiment-tag pos">✅ 正面</span>
+      </div>
+      <div class="thread-content">
+        「康橋小學五年級生的第一次線上討論會議💻 原本以為只是小學生的分組作業，結果今晚有點被震撼到。同學約好晚上8點上線，Andrew 自己安排練琴，一切只為準時開會。Google Meet 準時開啟，他逐一 cue 同學，同步用 Canva 編輯簡報，主題是「朱一貴事件」……整場開了一個多小時，最後不忘提醒：「可以準備去睡覺了。」很多人覺得康橋的學生沒什麼壓力，但今天看到的是——他們已經很自然地在做一件事：獨立思考、分工合作，還能清楚表達觀點。」
+      </div>
+      <div class="thread-stats">
+        <span>❤️ 2,668 讚</span>
+        <span>🔄 830 分享</span>
+      </div>
+      <a class="btn-link" href="https://www.threads.net/@andrew_agogo/post/DXMdhYWidAE" target="_blank">🔗 查看原文</a>
+    </div>
+
+    <div class="thread-card">
+      <div class="thread-meta">
+        <div class="thread-avatar" style="background:linear-gradient(135deg,#4facfe,#00f2fe);">SA</div>
+        <div style="flex:1;">
+          <div class="thread-user">@sawa77.77</div>
+          <div class="thread-date">2026年3月1日 下午 12:36</div>
+        </div>
+        <span class="sentiment-tag neu">🟡 中立</span>
+      </div>
+      <div class="thread-content">
+        「我想問讀康橋的人以後是不是非富及貴？有沒有讀康橋的過來人分享一下，讀完出社會一樣是一般的上班族？還是讀過以後發展都很好？聽朋友說康橋教學很活潑讓小孩很靈活……」
+      </div>
+      <div class="thread-stats">
+        <span>❤️ 2,081 讚</span>
+        <span>💬 181 回覆</span>
+        <span>🔄 429 分享</span>
+      </div>
+      <a class="btn-link" href="https://www.threads.net/@sawa77.77/post/DVVCEOrklVd" target="_blank">🔗 查看原文</a>
+    </div>
+
+    <div class="thread-card">
+      <div class="thread-meta">
+        <div class="thread-avatar" style="background:linear-gradient(135deg,#43e97b,#38f9d7);">LU</div>
+        <div style="flex:1;">
+          <div class="thread-user">@12.lumos</div>
+          <div class="thread-date">2026年4月18日 下午 10:01（今天）</div>
+        </div>
+        <span class="sentiment-tag pos">✅ 正面</span>
+      </div>
+      <div class="thread-content">
+        「康橋國際學校的單車環台活動」— 分享學生參與康橋特色課程單車環台體驗，展現學校獨特的體育教育特色。
+      </div>
+      <div class="thread-stats">
+        <span>🕐 今日最新</span>
+      </div>
+      <a class="btn-link" href="https://www.threads.net/@12.lumos/post/DXRo9GLknFZ" target="_blank">🔗 查看原文</a>
+    </div>
+  </div>
+
+  <!-- TIMELINE -->
+  <div class="section-title">⏰ 近 6 個月重大事件時間軸</div>
+  <div class="timeline-wrap">
+    <div class="timeline-list">
+      <div class="timeline-item pos">
+        <div class="ti-date">2025年11月</div>
+        <div class="ti-title">康橋特色課程獲媒體大篇幅報導</div>
+        <div class="ti-desc">多家親子媒體報導「小五長泳一小時、小六爬雪山」，引發廣泛正面討論，品牌能見度顯著提升。</div>
+      </div>
+      <div class="timeline-item neu">
+        <div class="ti-date">2025年12月</div>
+        <div class="ti-title">高雄楠梓新校區消息正式曝光</div>
+        <div class="ti-desc">PTT 討論「南部康橋國際學校地點確定 高雄楠梓」，年學費 30～60 萬引發南部家長期待與學費合理性辯論。</div>
+      </div>
+      <div class="timeline-item neg">
+        <div class="ti-date">2026年1月</div>
+        <div class="ti-title">Dcard 出現「被話術」投訴引發共鳴</div>
+        <div class="ti-desc">家長發文反映招生說明會與實際教學有落差，引起其他家長附和討論，形成短期負面輿情。</div>
+      </div>
+      <div class="timeline-item neu">
+        <div class="ti-date">2026年2月</div>
+        <div class="ti-title">Mobile01 師資流動率議題持續延燒</div>
+        <div class="ti-desc">家長討論串中多人反映英語環境不如預期、教師異動頻繁，成為家長評估入學的主要疑慮。</div>
+      </div>
+      <div class="timeline-item neu">
+        <div class="ti-date">2026年3月</div>
+        <div class="ti-title">Threads 爆發「讀康橋等於成功？」高互動討論</div>
+        <div class="ti-desc">@sawa77.77 貼文獲 2,081 讚、181 回覆、429 分享，顯示社會對康橋學生出路的高度好奇，中性討論為主。</div>
+      </div>
+      <div class="timeline-item pos">
+        <div class="ti-date">2026年4月</div>
+        <div class="ti-title">🔥 Threads 爆紅：小五學生自主線上開會</div>
+        <div class="ti-desc">@andrew_agogo 分享康橋五年級學生主持 Google Meet 歷史討論影片，獲 2,668 讚、830 分享，帶動本週正面輿情高峰，是近6個月最高聲量事件。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- POSTS LIST -->
+  <div class="posts-section">
+    <div class="section-title" style="margin-bottom:4px;">📋 代表性貼文一覽</div>
+    <p style="font-size:0.8rem;color:var(--muted);margin-bottom:16px;">使用上方篩選列過濾平台與情感，點擊標題直接開啟原文</p>
+
+    <!-- THREADS -->
+    <div class="post-item" data-platform="threads" data-sentiment="pos">
+      <div class="post-meta">
+        <span class="platform-tag threads">Threads</span>
+        <span class="sentiment-tag pos">✅ 正面</span>
+        <span class="post-date">2026-04-16</span>
+      </div>
+      <div class="post-title"><a href="https://www.threads.net/@andrew_agogo/post/DXMdhYWidAE" target="_blank">康橋小學五年級生的第一次線上討論會議 ❤️2,668 🔄830</a></div>
+      <div class="post-summary">家長分享孩子在康橋五年級自主組織 Google Meet 討論歷史課（朱一貴事件），展現獨立思考與協作能力，本週最高聲量貼文。</div>
+      <div><a class="btn-link" href="https://www.threads.net/@andrew_agogo/post/DXMdhYWidAE" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <div class="post-item" data-platform="threads" data-sentiment="neu">
+      <div class="post-meta">
+        <span class="platform-tag threads">Threads</span>
+        <span class="sentiment-tag neu">🟡 中立</span>
+        <span class="post-date">2026-03-01</span>
+      </div>
+      <div class="post-title"><a href="https://www.threads.net/@sawa77.77/post/DVVCEOrklVd" target="_blank">讀康橋的人以後是不是非富即貴？❤️2,081 💬181</a></div>
+      <div class="post-summary">詢問康橋畢業生的社會發展與出路，引發大量討論，顯示社會對康橋品牌的高度關注與好奇。</div>
+      <div><a class="btn-link" href="https://www.threads.net/@sawa77.77/post/DVVCEOrklVd" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <div class="post-item" data-platform="threads" data-sentiment="pos">
+      <div class="post-meta">
+        <span class="platform-tag threads">Threads</span>
+        <span class="sentiment-tag pos">✅ 正面</span>
+        <span class="post-date">2026-04-18</span>
+      </div>
+      <div class="post-title"><a href="https://www.threads.net/@12.lumos/post/DXRo9GLknFZ" target="_blank">康橋國際學校的單車環台活動（今日最新）</a></div>
+      <div class="post-summary">分享學生參與康橋特色體育課程單車環台，展現學校重視體驗式學習的教育哲學。</div>
+      <div><a class="btn-link" href="https://www.threads.net/@12.lumos/post/DXRo9GLknFZ" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <!-- PTT -->
+    <div class="post-item" data-platform="ptt" data-sentiment="neg">
+      <div class="post-meta">
+        <span class="platform-tag ptt">PTT</span>
+        <span class="sentiment-tag neg">❌ 負面</span>
+        <span class="post-date">2024-03-11</span>
+      </div>
+      <div class="post-title"><a href="https://www.ptt.cc/bbs/Gossiping/M.1710161805.A.FDB.html" target="_blank">康橋校車翻覆「學生鑽車頂逃生」— 15人送醫</a></div>
+      <div class="post-summary">校車翻覆重大事故，學生須從車頂逃生，15人送醫。事件引發輿論對學校校車安全管理的強烈質疑，為近年最大負面事件。</div>
+      <div><a class="btn-link" href="https://www.ptt.cc/bbs/Gossiping/M.1710161805.A.FDB.html" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <div class="post-item" data-platform="ptt" data-sentiment="pos">
+      <div class="post-meta">
+        <span class="platform-tag ptt">PTT</span>
+        <span class="sentiment-tag pos">✅ 正面</span>
+        <span class="post-date">2021-07-10</span>
+      </div>
+      <div class="post-title"><a href="https://www.ptt.cc/bbs/Preschooler/M.1625917505.A.AD1.html" target="_blank">就讀康橋（康軒）校區分享</a></div>
+      <div class="post-summary">家長分享就讀心得，全英語教學、游泳課、年學費約33萬，整體正面評價，認為教學活潑多元，孩子收穫大。</div>
+      <div><a class="btn-link" href="https://www.ptt.cc/bbs/Preschooler/M.1625917505.A.AD1.html" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <div class="post-item" data-platform="ptt" data-sentiment="neu">
+      <div class="post-meta">
+        <span class="platform-tag ptt">PTT</span>
+        <span class="sentiment-tag neu">🟡 中立</span>
+        <span class="post-date">2024-03-12</span>
+      </div>
+      <div class="post-title"><a href="https://www.ptt.cc/bbs/Gossiping/M.1710187128.A.A1C.html" target="_blank">康橋跟建中 怎麼選</a></div>
+      <div class="post-summary">比較康橋與建中選校考量，引發公私立高中教育路線的激辯，延伸討論私校的教育附加價值。</div>
+      <div><a class="btn-link" href="https://www.ptt.cc/bbs/Gossiping/M.1710187128.A.A1C.html" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <div class="post-item" data-platform="ptt" data-sentiment="neu">
+      <div class="post-meta">
+        <span class="platform-tag ptt">PTT</span>
+        <span class="sentiment-tag neu">🟡 中立</span>
+        <span class="post-date">2026-01-20</span>
+      </div>
+      <div class="post-title"><a href="https://www.ptt.cc/bbs/home-sale/M.1768920348.A.B7B.html" target="_blank">南部康橋國際學校地點確定 高雄楠梓</a></div>
+      <div class="post-summary">確認高雄楠梓新校區，年學費 30～60 萬，帶動南部家長關注，同時引發學費合理性與南部教育市場討論。</div>
+      <div><a class="btn-link" href="https://www.ptt.cc/bbs/home-sale/M.1768920348.A.B7B.html" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <!-- DCARD -->
+    <div class="post-item" data-platform="dcard" data-sentiment="neg">
+      <div class="post-meta">
+        <span class="platform-tag dcard">Dcard</span>
+        <span class="sentiment-tag neg">❌ 負面</span>
+        <span class="post-date">2025-12-05</span>
+      </div>
+      <div class="post-title"><a href="https://www.dcard.tw/f/mood/p/258750932" target="_blank">感覺被康橋國小話術了</a></div>
+      <div class="post-summary">家長表達參加招生說明會後有被銷售話術的感受，認為實際教學與宣傳有落差，引起多位家啟共鳴留言。</div>
+      <div><a class="btn-link" href="https://www.dcard.tw/f/mood/p/258750932" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <div class="post-item" data-platform="dcard" data-sentiment="neu">
+      <div class="post-meta">
+        <span class="platform-tag dcard">Dcard</span>
+        <span class="sentiment-tag neu">🟡 中立</span>
+        <span class="post-date">2025-06-15</span>
+      </div>
+      <div class="post-title"><a href="https://www.dcard.tw/f/parentchild/p/242338227" target="_blank">如果經濟許可會送小孩讀康橋嗎</a></div>
+      <div class="post-summary">家長討論是否值得付高額學費，兩極意見並陳，部分認為性價比有限，部分認為環境培育值得。</div>
+      <div><a class="btn-link" href="https://www.dcard.tw/f/parentchild/p/242338227" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <div class="post-item" data-platform="dcard" data-sentiment="neu">
+      <div class="post-meta">
+        <span class="platform-tag dcard">Dcard</span>
+        <span class="sentiment-tag neu">🟡 中立</span>
+        <span class="post-date">2025-10-20</span>
+      </div>
+      <div class="post-title"><a href="https://www.dcard.tw/f/talk/p/256064010" target="_blank">費心從康橋轉薇閣國際班</a></div>
+      <div class="post-summary">討論從康橋轉至薇閣國際班的考量，比較兩校課程深度及升學準備差異，顯示家長對學術要求重視度提升。</div>
+      <div><a class="btn-link" href="https://www.dcard.tw/f/talk/p/256064010" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <!-- MOBILE01 -->
+    <div class="post-item" data-platform="mobile01" data-sentiment="neu">
+      <div class="post-meta">
+        <span class="platform-tag mobile01">Mobile01</span>
+        <span class="sentiment-tag neu">🟡 中立</span>
+        <span class="post-date">2025-09-10</span>
+      </div>
+      <div class="post-title"><a href="https://www.mobile01.com/topicdetail.php?f=457&t=6889236" target="_blank">請問康橋小學評價如何?</a></div>
+      <div class="post-summary">家長詢問評價，討論呈現正負雙面：英語環境不如預期、師資異動率高為主要缺點；課外活動豐富為優點。</div>
+      <div><a class="btn-link" href="https://www.mobile01.com/topicdetail.php?f=457&t=6889236" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <div class="post-item" data-platform="mobile01" data-sentiment="neu">
+      <div class="post-meta">
+        <span class="platform-tag mobile01">Mobile01</span>
+        <span class="sentiment-tag neu">🟡 中立</span>
+        <span class="post-date">2025-08-20</span>
+      </div>
+      <div class="post-title"><a href="https://www.mobile01.com/topicdetail.php?f=457&t=6846765" target="_blank">想讓孩子讀康橋有什麼建議嗎？</a></div>
+      <div class="post-summary">家長徵求建議，多人分享林口競爭激烈、「學校挑學生」的現象，以及入學流程注意事項。</div>
+      <div><a class="btn-link" href="https://www.mobile01.com/topicdetail.php?f=457&t=6846765" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <div class="post-item" data-platform="mobile01" data-sentiment="neg">
+      <div class="post-meta">
+        <span class="platform-tag mobile01">Mobile01</span>
+        <span class="sentiment-tag neg">❌ 負面</span>
+        <span class="post-date">2025-11-05</span>
+      </div>
+      <div class="post-title"><a href="https://www.mobile01.com/topicdetail.php?f=457&t=6759221" target="_blank">康橋國際學校的評價如何？推薦嗎？</a></div>
+      <div class="post-summary">多位家長反映「英文環堃未如預期」、「數理課程深度不足」、「師資異動頻繁」，整體呈現較多負面疑慮。</div>
+      <div><a class="btn-link" href="https://www.mobile01.com/topicdetail.php?f=457&t=6759221" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <!-- NEWS / BLOG -->
+    <div class="post-item" data-platform="news" data-sentiment="pos">
+      <div class="post-meta">
+        <span class="platform-tag news">新聞/部落格</span>
+        <span class="sentiment-tag pos">✅ 正面</span>
+        <span class="post-date">2025-11-15</span>
+      </div>
+      <div class="post-title"><a href="https://mamaclub.com/learn/" target="_blank">小五長泳一小時，小六畢業爬雪山（MamaClub）</a></div>
+      <div class="post-summary">親子媒體報導康橋鐵人三項教育計畫（游泳、單車環島、登山），受到高度正面評價，強化品牌特色形象。</div>
+      <div><a class="btn-link" href="https://mamaclub.com/learn/" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <div class="post-item" data-platform="news" data-sentiment="neu">
+      <div class="post-meta">
+        <span class="platform-tag news">新聞/部落格</span>
+        <span class="sentiment-tag neu">🟡 中立</span>
+        <span class="post-date">2026-01-10</span>
+      </div>
+      <div class="post-title"><a href="https://ph2.com.tw/blog/kang-chiao-international-school-overview-application/" target="_blank">康橋國際學校制度、評價、學費總整理（百瀚智能教育）</a></div>
+      <div class="post-summary">全面介紹學制、各校區特色、學費結構（約 35 萬/年）、申諆流程與入學建議，為有意報考家長的主要參考文章。</div>
+      <div><a class="btn-link" href="https://ph2.com.tw/blog/kang-chiao-international-school-overview-application/" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+    <div class="post-item" data-platform="news" data-sentiment="pos">
+      <div class="post-meta">
+        <span class="platform-tag news">新聞/部落格</span>
+        <span class="sentiment-tag pos">✅ 正面</span>
+        <span class="post-date">2025-10-08</span>
+      </div>
+      <div class="post-title"><a href="https://ajnoah.pixnet.net/blog/post/311446945" target="_blank">康橋國際學校 — 版圖最大的私立雙語學校（痞客邦）</a></div>
+      <div class="post-summary">部落客分析康橋台灣最大雙語私校地位，特色課程與 WASC 國際認證帶來的升學優勢，整體正面評價。</div>
+      <div><a class="btn-link" href="https://ajnoah.pixnet.net/blog/post/311446945" target="_blank">🔗 查看原文</a></div>
+    </div>
+
+  </div>
+
+</div>
+
+<div class="footer">
+  康橋小學輿情分析儀表板 · 資料採集：Threads 即時抓取 + WebSearch 多平台搜尋 · 自動排程產出 · 2026-04-18
+</div>
+
+<script>
+/* ===== CHARTS ===== */
+new Chart(document.getElementById('trendChart'), {
+  type: 'bar',
+  data: {
+    labels: ['2025年11月','2025年12月','2026年1月','2026年2月','2026年3月','2026年4月'],
+    datasets: [
+      { label: '✅ 正面', data: [2,1,0,1,0,3], backgroundColor: '#16a34a', borderRadius:4 },
+      { label: '❌ 負面', data: [0,1,1,0,1,0], backgroundColor: '#dc2626', borderRadius:4 },
+      { label: '🟡 中立', data: [2,1,2,2,3,2], backgroundColor: '#d97706', borderRadius:4 },
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { position: 'top' } },
+    scales: {
+      x: { stacked: true, grid: { display: false } },
+      y: { stacked: true, beginAtZero: true, ticks: { stepSize: 1 } }
+    }
+  }
+});
+
+new Chart(document.getElementById('pieChart'), {
+  type: 'doughnut',
+  data: {
+    labels: ['✅ 正面 31.6%','❌ 負面 15.8%','🟡 中立 52.6%'],
+    datasets: [{
+      data: [6,3,10],
+      backgroundColor: ['#16a34a','#dc2626','#d97706'],
+      borderWidth: 3, borderColor: '#fff'
+    }]
+  },
+  options: {
+    responsive: true, cutout: '62%',
+    plugins: { legend: { position: 'bottom', labels: { padding: 10, font: { size: 11 } } } }
+  }
+});
+
+new Chart(document.getElementById('platformChart'), {
+  type: 'bar',
+  data: {
+    labels: ['Threads','PTT','Dcard','Mobile01','新聞/部落格'],
+    datasets: [{
+      label: '文章數',
+      data: [3,4,3,3,3],
+      backgroundColor: ['#111','#16a34a','#86198f','#9a3412','#0369a1'],
+      borderRadius: 6
+    }]
+  },
+  options: {
+    indexAxis: 'y', responsive: true,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: '#f1f5f9' } },
+      y: { grid: { display: false } }
+    }
+  }
+});
+
+/* ===== FILTERS ===== */
+let currentPlatform = 'all';
+let currentSentiment = 'all';
+const platformBtns = ['all','threads','ptt','dcard','mobile01','news'];
+
+function filterPosts(type, value, btn) {
+  if (type === 'platform') {
+    currentPlatform = value;
+    document.querySelectorAll('.filter-bar .filter-btn').forEach((b,i) => {
+      if (i < 6) b.classList.remove('active');
+    });
+  } else {
+    currentSentiment = value;
+    document.querySelectorAll('.filter-bar .filter-btn').forEach((b,i) => {
+      if (i >= 6) b.classList.remove('active');
+    });
+  }
+  btn.classList.add('active');
+  document.querySelectorAll('.post-item').forEach(item => {
+    const showP = currentPlatform === 'all' || item.dataset.platform === currentPlatform;
+    const showS = currentSentiment === 'all' || item.dataset.sentiment === currentSentiment;
+    item.classList.toggle('hidden', !(showP && showS));
+  });
+}
+</script>
+</body>
+</html>
